@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Javoblar varaqasi</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --bg2: var(--tg-theme-secondary-bg-color, #f2f5f8);
+    --text: var(--tg-theme-text-color, #1b1f24);
+    --hint: var(--tg-theme-hint-color, #7a8590);
+    --accent: var(--tg-theme-button-color, #2b7a99);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg2); color: var(--text); font-size: 16px; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+           padding: 12px 16px; border-bottom: 1px solid rgba(0,0,0,.06); }
+  header h1 { margin: 0; font-size: 17px; }
+  header .meta { margin-top: 4px; color: var(--hint); font-size: 13px;
+                 display: flex; justify-content: space-between; }
+  .bar { height: 4px; background: var(--bg2); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  section { background: var(--bg); margin: 10px 0; padding: 6px 12px; }
+  section h2 { font-size: 14px; color: var(--hint); font-weight: 600; margin: 8px 4px; }
+  .row { display: flex; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--bg2); }
+  .row:last-child { border-bottom: 0; }
+  .num { width: 42px; font-weight: 600; font-size: 15px; }
+  .opts { display: flex; gap: 6px; flex: 1; justify-content: flex-end; }
+  .opt { width: 44px; min-width: 0; flex: 0 1 44px; height: 40px; border-radius: 10px; border: 1.5px solid rgba(0,0,0,.12);
+         background: var(--bg); color: var(--text); font-size: 16px; font-weight: 600; cursor: pointer; }
+  .opt.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .row input { flex: 1; height: 40px; border-radius: 10px; border: 1.5px solid rgba(0,0,0,.12);
+               padding: 0 12px; font-size: 16px; background: var(--bg); color: var(--text); }
+  .row input:focus { outline: none; border-color: var(--accent); }
+  .tip { color: var(--hint); font-size: 13px; padding: 0 4px 8px; }
+  .sym { position: sticky; top: 74px; z-index: 4; background: var(--bg); padding: 6px 4px;
+         color: var(--hint); font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  .sym button { width: 40px; height: 34px; border-radius: 8px; border: 1.5px solid rgba(0,0,0,.12);
+                background: var(--bg2); color: var(--text); font-size: 17px; }
+  #err { display: none; margin: 40px 20px; text-align: center; color: var(--hint); }
+  #send { display: block; width: calc(100% - 24px); margin: 16px 12px 40px; height: 48px; border: 0;
+          border-radius: 12px; background: var(--accent); color: var(--accent-text); font-size: 16px; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Javoblar varaqasi</h1>
+  <div class="meta"><span id="code"></span><span id="count"></span></div>
+  <div class="bar"><i id="progress"></i></div>
+</header>
+
+<div id="err">Sahifa noto'g'ri ochildi. Botga test kodini qayta yuboring va
+«Javoblarni kiritish» tugmasini bosing.</div>
+
+<div id="form">
+  <div id="closedGroups"></div>
+  <section id="openSec"><h2 id="openTitle">Ochiq savollar</h2>
+    <div class="tip">Kasr: 7/25 yoki 0,28 · Ildiz: 3√2 · Pi: π/6 · Aralash son: 3 1/9. Bilmasangiz, bo'sh qoldiring.</div>
+    <div class="sym">Belgilar: <button type="button" data-s="√">√</button><button type="button" data-s="π">π</button><button type="button" data-s="/">/</button><button type="button" data-s="-">−</button></div>
+    <div id="open"></div></section>
+  <button id="send">Javoblarni yuborish</button>
+</div>
+
+<script>
+const tg = window.Telegram ? window.Telegram.WebApp : null;
+if (tg) { tg.ready(); tg.expand(); }
+
+const p = new URLSearchParams(location.search);
+const CODE = p.get("code") || "";
+const NC = parseInt(p.get("c") || "0", 10);
+const NO = parseInt(p.get("o") || "0", 10);
+const NAME = p.get("name") || "Test";
+// "4x32,6x3" -> har bir yopiq savoldagi variantlar soni
+const OPTS = [];
+(p.get("opt") || ("4x" + NC)).split(",").forEach(part => {
+  const [n, cnt] = part.split("x").map(Number);
+  for (let i = 0; i < cnt; i++) OPTS.push(n);
+});
+const KEY = "rash_" + CODE;
+
+function openLabels(nc, no) {
+  const out = [];
+  if (no % 2 === 0) {
+    for (let i = 0; i < no / 2; i++) { out.push((nc + 1 + i) + "a", (nc + 1 + i) + "b"); }
+  } else {
+    for (let i = 0; i < no; i++) out.push(String(nc + 1 + i));
+  }
+  return out;
+}
+
+const closed = new Array(NC).fill("");
+const opens = new Array(NO).fill("");
+
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (d && d.c && d.c.length === NC && d.o.length === NO) {
+      d.c.forEach((v, i) => closed[i] = v);
+      d.o.forEach((v, i) => opens[i] = v);
+    }
+  } catch (e) {}
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ c: closed, o: opens })); } catch (e) {}
+}
+
+function update() {
+  const done = closed.filter(Boolean).length + opens.filter(v => v.trim()).length;
+  const total = NC + NO;
+  document.getElementById("count").textContent = done + " / " + total + " belgilandi";
+  document.getElementById("progress").style.width = (100 * done / total) + "%";
+  save();
+}
+
+function build() {
+  if (!CODE || NC < 1) {
+    document.getElementById("form").style.display = "none";
+    document.getElementById("err").style.display = "block";
+    return;
+  }
+  document.getElementById("title").textContent = NAME;
+  document.getElementById("code").textContent = "Test kodi: " + CODE;
+  const groupsBox = document.getElementById("closedGroups");
+  let cBox = null;
+  for (let i = 0; i < NC; i++) {
+    const n = OPTS[i] || 4;
+    if (i === 0 || n !== (OPTS[i - 1] || 4)) {
+      let j = i; while (j + 1 < NC && (OPTS[j + 1] || 4) === n) j++;
+      const sec = document.createElement("section");
+      const title = n > 4 ? "Moslashtirish" : "Yopiq savollar";
+      sec.innerHTML = "<h2>" + title + " (" + (i + 1) + "–" + (j + 1) + ")</h2>";
+      cBox = document.createElement("div");
+      sec.appendChild(cBox);
+      groupsBox.appendChild(sec);
+    }
+    const LETTERS = "abcdef".slice(0, n).split("");
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = '<div class="num">' + (i + 1) + '.</div><div class="opts"></div>';
+    const opts = row.querySelector(".opts");
+    LETTERS.forEach(L => {
+      const b = document.createElement("button");
+      b.className = "opt" + (closed[i] === L ? " on" : "");
+      b.textContent = L.toUpperCase();
+      b.onclick = () => {
+        closed[i] = closed[i] === L ? "" : L;
+        opts.querySelectorAll(".opt").forEach(x => x.classList.toggle("on", x.textContent.toLowerCase() === closed[i]));
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+        update();
+      };
+      opts.appendChild(b);
+    });
+    cBox.appendChild(row);
+  }
+
+  if (NO === 0) { document.getElementById("openSec").style.display = "none"; }
+  const labels = openLabels(NC, NO);
+  document.getElementById("openTitle").textContent =
+    "Ochiq savollar (" + labels[0] + "–" + labels[labels.length - 1] + ")";
+  const oBox = document.getElementById("open");
+  labels.forEach((lab, i) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = '<div class="num">' + lab + '</div>';
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.autocomplete = "off";
+    inp.placeholder = "Javob";
+    inp.value = opens[i];
+    inp.oninput = () => { opens[i] = inp.value; update(); };
+    row.appendChild(inp);
+    oBox.appendChild(row);
+  });
+  update();
+}
+
+function send() {
+  const empty = closed.filter(v => !v).length + opens.filter(v => !v.trim()).length;
+  const go = () => {
+    const data = {
+      code: CODE,
+      c: closed.map(v => v || "x").join(""),
+      o: opens.map(v => v.trim() || "-")
+    };
+    if (tg && tg.sendData) {
+      tg.sendData(JSON.stringify(data));  // sahifa yopiladi, javob botga boradi
+    } else {
+      alert("Bu sahifa faqat Telegram ichida ishlaydi.");
+    }
+  };
+  const msg = empty
+    ? empty + " ta savol belgilanmagan. Baribir yuborasizmi? Keyin o'zgartirib bo'lmaydi."
+    : "Javoblarni yuborasizmi? Keyin o'zgartirib bo'lmaydi.";
+  if (tg && tg.showConfirm) tg.showConfirm(msg, ok => { if (ok) go(); });
+  else if (confirm(msg)) go();
+}
+
+let lastInput = null;
+document.addEventListener("focusin", e => { if (e.target.tagName === "INPUT") lastInput = e.target; });
+document.querySelectorAll(".sym button").forEach(b => {
+  b.addEventListener("mousedown", e => e.preventDefault());  // klaviatura yopilmasin
+  b.addEventListener("click", () => {
+    const inp = lastInput;
+    if (!inp) return;
+    const pos = inp.selectionStart ?? inp.value.length;
+    inp.value = inp.value.slice(0, pos) + b.dataset.s + inp.value.slice(inp.selectionEnd ?? pos);
+    inp.focus(); inp.setSelectionRange(pos + 1, pos + 1);
+    inp.dispatchEvent(new Event("input"));
+  });
+});
+document.getElementById("send").onclick = send;
+load();
+build();
+</script>
+</body>
+</html>
